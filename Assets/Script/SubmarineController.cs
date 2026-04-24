@@ -11,6 +11,15 @@ public class SubmarineController : MonoBehaviour
     public CharacterController subCharacterController;
     public Camera playerCamera;
 
+    [Header("Wake Up Sequence (ฉากตื่นนอน)")]
+    public bool playWakeUpOnStart = true;  // เปิดโหมดตื่นนอนตอนเริ่มเกม
+    public Image blackFadeScreen;          // ลากภาพจอดำมาใส่
+    public float wakeUpDuration = 5.0f;    // ใช้เวลาตื่นกี่วินาที
+
+    [Header("Story Integration")]
+    public DialogPlayer dialogSystem;
+    private bool hasStartedMission = false;
+
     [Header("Driving System")]
     public Transform drivingSeatPoint;
     public GameObject drivePromptUI;
@@ -18,6 +27,12 @@ public class SubmarineController : MonoBehaviour
     [Header("Driving Look Limits")]
     public float maxLookUpAndDown = 40f;
     public float maxLookLeftAndRight = 70f;
+
+    [Header("Freelook Limits (หันมองผี)")]
+    public float freeLookLimitX = 140f;
+    public float freeLookLimitY = 60f;
+    private float freeLookX = 0f;
+    private float freeLookY = 0f;
 
     [Header("Player Settings (Walking)")]
     public float walkSpeed = 2.0f;
@@ -29,11 +44,14 @@ public class SubmarineController : MonoBehaviour
     public float subTurnSpeed = 15.0f;
     public float subDrag = 1.5f;
     public float hoverHeight = 3.0f;
-    public float hoverSmoothness = 2.0f;
 
-    // === ระบบไฟหน้าเรือ (Fixed Flashlight) ===
+    [Header("Falling & Slope Settings")]
+    public float groundCheckDistance = 7.0f;
+    public float maxSlopeAngle = 45f;
+    public float gravityForce = 15.0f;
+
     [Header("Submarine Headlight")]
-    public Light subHeadlight;              // ลากไฟหน้าเรือที่ติดกับ submarineBody มาใส่
+    public Light subHeadlight;
     public AudioSource flashlightClickSound;
     public KeyCode flashlightKey = KeyCode.F;
     private bool isFlashlightOn = false;
@@ -48,6 +66,7 @@ public class SubmarineController : MonoBehaviour
 
     [Header("System Status")]
     public bool hasPower = true;
+    public bool isDriving = false;
 
     [Header("Sonar Setup")]
     public GameObject scannerPrefab;
@@ -65,8 +84,8 @@ public class SubmarineController : MonoBehaviour
     public float repairFOV = 40f;
 
     private CharacterController playerController;
-    private bool isDriving = false;
     private bool isTransitioning = false;
+    private bool isWakingUp = false; // ตัวแปรเช็คว่ากำลังตื่นอยู่ไหม
 
     private float xRotation = 0f;
     private float drivingYRotation = 0f;
@@ -90,21 +109,24 @@ public class SubmarineController : MonoBehaviour
         if (repairProgressBar != null) repairProgressBar.gameObject.SetActive(false);
         if (drivePromptUI != null) drivePromptUI.SetActive(false);
 
-        // ตั้งค่าไฟหน้าตอนเริ่มเกม
-        if (subHeadlight != null)
+        if (subHeadlight != null) isFlashlightOn = subHeadlight.enabled;
+
+        // เริ่มฉากตื่นนอน
+        if (playWakeUpOnStart)
         {
-            isFlashlightOn = subHeadlight.enabled;
+            StartCoroutine(WakeUpRoutine());
         }
     }
 
     void Update()
     {
-        if (isTransitioning) return;
+        // ถ้ากำลังตื่น หรือกำลังเปลี่ยนที่นั่ง จะขยับตัวไม่ได้
+        if (isTransitioning || isWakingUp) return;
 
         HandleMouseLook();
         HandleInteraction();
         HandleCameraFOV();
-        HandleFlashlight(); // คุมไฟหน้าเรือ
+        HandleFlashlight();
 
         if (isDriving && hasPower)
         {
@@ -135,21 +157,67 @@ public class SubmarineController : MonoBehaviour
         }
     }
 
+    // === 🎬 ระบบตื่นนอนจากความตาย (Wake Up Sequence) ===
+    IEnumerator WakeUpRoutine()
+    {
+        isWakingUp = true;
+
+        if (blackFadeScreen != null)
+        {
+            blackFadeScreen.gameObject.SetActive(true);
+            blackFadeScreen.color = new Color(0, 0, 0, 1); // เริ่มจากจอดำมืดมิด
+        }
+
+        // จับกล้องกดลงพื้น (ฟีลสลบหน้าทิ่มพื้น)
+        xRotation = 60f;
+        cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+
+        float elapsed = 0f;
+
+        while (elapsed < wakeUpDuration)
+        {
+            elapsed += Time.deltaTime;
+            float t = elapsed / wakeUpDuration;
+
+            // 1. ภาพค่อยๆ ชัดขึ้น (Fade from Black)
+            if (blackFadeScreen != null)
+            {
+                float alpha = Mathf.Lerp(1f, 0f, t);
+                blackFadeScreen.color = new Color(0, 0, 0, alpha);
+            }
+
+            // 2. ค่อยๆ เงยหน้าขึ้นมา
+            xRotation = Mathf.Lerp(60f, 0f, t);
+
+            // 3. อาการเวียนหัว (กล้องส่ายซ้ายขวาตามคลื่น Sine Wave)
+            // ยิ่งเวลาผ่านไป อาการส่ายจะยิ่งลดลง (Lerp จาก 5 ไป 0)
+            float dizzyIntensity = Mathf.Lerp(5f, 0f, t);
+            float dizzyZ = Mathf.Sin(Time.time * 4f) * dizzyIntensity;
+            float dizzyY = Mathf.Cos(Time.time * 3f) * (dizzyIntensity * 0.5f);
+
+            cameraTransform.localRotation = Quaternion.Euler(xRotation, dizzyY, dizzyZ);
+
+            yield return null;
+        }
+
+        // รีเซ็ตค่ากล้องให้กลับมาตั้งตรง 100%
+        cameraTransform.localRotation = Quaternion.Euler(0f, 0f, 0f);
+        xRotation = 0f;
+
+        if (blackFadeScreen != null) blackFadeScreen.gameObject.SetActive(false);
+
+        isWakingUp = false; // ปลดล็อคให้ผู้เล่นเริ่มขยับได้
+    }
+
+    // ... (ฟังก์ชันอื่นๆ คงเดิมทั้งหมด) ...
+
     void HandleFlashlight()
     {
         if (Input.GetKeyDown(flashlightKey) && hasPower)
         {
             isFlashlightOn = !isFlashlightOn;
-
-            if (subHeadlight != null)
-            {
-                subHeadlight.enabled = isFlashlightOn;
-            }
-
-            if (flashlightClickSound != null)
-            {
-                flashlightClickSound.Play();
-            }
+            if (subHeadlight != null) subHeadlight.enabled = isFlashlightOn;
+            if (flashlightClickSound != null) flashlightClickSound.Play();
         }
         else if (!hasPower && isFlashlightOn)
         {
@@ -163,22 +231,35 @@ public class SubmarineController : MonoBehaviour
         float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity * Time.deltaTime;
         float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity * Time.deltaTime;
 
-        xRotation -= mouseY;
-
         if (isDriving)
         {
-            xRotation = Mathf.Clamp(xRotation, -maxLookUpAndDown, maxLookUpAndDown);
-            drivingYRotation += mouseX;
-            drivingYRotation = Mathf.Clamp(drivingYRotation, -maxLookLeftAndRight, maxLookLeftAndRight);
+            if (Input.GetMouseButton(0))
+            {
+                freeLookX += mouseX;
+                freeLookY -= mouseY;
+                freeLookX = Mathf.Clamp(freeLookX, -freeLookLimitX, freeLookLimitX);
+                freeLookY = Mathf.Clamp(freeLookY, -freeLookLimitY, freeLookLimitY);
 
-            // ตอนขับ: หมุนแค่กล้อง (คอ) ตัวละครไม่หมุนตาม
-            cameraTransform.localRotation = Quaternion.Euler(xRotation, drivingYRotation, 0f);
+                cameraTransform.localRotation = Quaternion.Euler(xRotation + freeLookY, drivingYRotation + freeLookX, 0f);
+            }
+            else
+            {
+                freeLookX = Mathf.Lerp(freeLookX, 0f, Time.deltaTime * 10f);
+                freeLookY = Mathf.Lerp(freeLookY, 0f, Time.deltaTime * 10f);
+
+                xRotation -= mouseY;
+                xRotation = Mathf.Clamp(xRotation, -maxLookUpAndDown, maxLookUpAndDown);
+                drivingYRotation += mouseX;
+                drivingYRotation = Mathf.Clamp(drivingYRotation, -maxLookLeftAndRight, maxLookLeftAndRight);
+
+                cameraTransform.localRotation = Quaternion.Euler(xRotation + freeLookY, drivingYRotation + freeLookX, 0f);
+            }
         }
         else
         {
+            xRotation -= mouseY;
             xRotation = Mathf.Clamp(xRotation, -80f, 80f);
             cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
-            // ตอนเดิน: หมุนตัวละครตามเมาส์
             transform.Rotate(Vector3.up * mouseX);
         }
     }
@@ -199,16 +280,12 @@ public class SubmarineController : MonoBehaviour
 
                 if (Input.GetKeyDown(KeyCode.E))
                 {
-                    if (!isDriving)
-                    {
-                        StartCoroutine(EnterDrivingMode());
-                    }
+                    if (!isDriving) StartCoroutine(EnterDrivingMode());
                     else
                     {
                         isDriving = false;
                         drivingYRotation = 0f;
                         cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
-                        Debug.Log("Driving Mode: OFF");
                     }
                 }
             }
@@ -223,28 +300,18 @@ public class SubmarineController : MonoBehaviour
             }
             else if (hit.collider.CompareTag("Leak") && !isDriving)
             {
-                if (hasWeldingTool)
+                if (hasWeldingTool && Input.GetMouseButton(0))
                 {
-                    if (Input.GetMouseButton(0))
-                    {
-                        isRepairing = true;
-                        RepairLeak(hit.collider.gameObject);
-                    }
+                    isRepairing = true;
+                    RepairLeak(hit.collider.gameObject);
                 }
             }
         }
 
         if (repairProgressBar != null)
         {
-            if (isRepairing)
-            {
-                repairProgressBar.gameObject.SetActive(true);
-                repairProgressBar.value = currentRepairProgress;
-            }
-            else
-            {
-                repairProgressBar.gameObject.SetActive(false);
-            }
+            repairProgressBar.gameObject.SetActive(isRepairing);
+            if (isRepairing) repairProgressBar.value = currentRepairProgress;
         }
     }
 
@@ -255,7 +322,6 @@ public class SubmarineController : MonoBehaviour
 
         float elapsed = 0;
         float duration = 0.5f;
-
         Vector3 startPos = transform.position;
         Quaternion startRot = transform.rotation;
         Quaternion startCamRot = cameraTransform.localRotation;
@@ -264,28 +330,33 @@ public class SubmarineController : MonoBehaviour
         {
             elapsed += Time.deltaTime;
             float t = elapsed / duration;
-
             if (drivingSeatPoint != null)
             {
                 transform.position = Vector3.Lerp(startPos, drivingSeatPoint.position, t);
                 transform.rotation = Quaternion.Slerp(startRot, drivingSeatPoint.rotation, t);
             }
-
             cameraTransform.localRotation = Quaternion.Slerp(startCamRot, Quaternion.identity, t);
-            xRotation = 0;
-            drivingYRotation = 0;
-
             yield return null;
         }
 
         isDriving = true;
         isTransitioning = false;
+
+        // === 🎙️ เริ่มบทพูดเมื่อนั่งลงครั้งแรกตามเนื้อเรื่อง ===
+        if (!hasStartedMission && dialogSystem != null)
+        {
+            hasStartedMission = true;
+            // สั่งเล่น Slot 0 (เจ้าหน้าที่บรีฟงาน)
+            dialogSystem.PlaySequence(new int[] { 0, 1, 2, 3, 4 });
+
+            // หมายเหตุ: ถ้าคุณอยากให้พูดโต้ตอบกัน (Slot 1, 2) 
+            // แนะนำให้ใส่ Script ที่รอให้ Slot แรกจบแล้วเรียก Slot ต่อไปครับ
+        }
     }
 
     void RepairLeak(GameObject leakObject)
     {
         currentRepairProgress += repairSpeed * Time.deltaTime;
-
         if (currentRepairProgress >= 100f)
         {
             currentRepairProgress = 0f;
@@ -311,33 +382,48 @@ public class SubmarineController : MonoBehaviour
     {
         float move = Input.GetAxis("Vertical");
         float turn = Input.GetAxis("Horizontal");
+
         submarineBody.Rotate(Vector3.up, turn * subTurnSpeed * Time.deltaTime);
+
         Vector3 moveDirection = submarineBody.forward;
         float yVelocity = 0f;
         RaycastHit hit;
         int layerMask = ~LayerMask.GetMask("Ignore Raycast");
 
-        if (Physics.Raycast(submarineBody.position, Vector3.down, out hit, 20f, layerMask))
+        bool hasGround = Physics.Raycast(submarineBody.position, Vector3.down, out hit, groundCheckDistance, layerMask);
+        float slopeAngle = hasGround ? Vector3.Angle(hit.normal, Vector3.up) : 90f;
+
+        if (hasGround && slopeAngle <= maxSlopeAngle)
         {
             moveDirection = Vector3.ProjectOnPlane(submarineBody.forward, hit.normal).normalized;
+
             float targetY = hit.point.y + hoverHeight;
             float heightDifference = targetY - submarineBody.position.y;
             yVelocity = heightDifference * 5f;
+
             Vector3 groundForward = Vector3.Cross(submarineBody.right, hit.normal);
             Quaternion targetRotation = Quaternion.LookRotation(groundForward, hit.normal);
             submarineBody.rotation = Quaternion.Slerp(submarineBody.rotation, targetRotation, Time.deltaTime * 10f);
         }
         else
         {
-            yVelocity = -subDrag * 5f;
+            yVelocity = -gravityForce;
+
             Quaternion flatRotation = Quaternion.Euler(0, submarineBody.eulerAngles.y, 0);
-            submarineBody.rotation = Quaternion.Slerp(submarineBody.rotation, flatRotation, Time.deltaTime * 3f);
+            submarineBody.rotation = Quaternion.Slerp(submarineBody.rotation, flatRotation, Time.deltaTime * 2f);
+
+            moveDirection = submarineBody.forward;
         }
 
         Vector3 targetVelocity = moveDirection * (move * subMoveSpeed);
-        targetVelocity.y += yVelocity;
+        targetVelocity.y = yVelocity;
+
         currentSubVelocity = Vector3.Lerp(currentSubVelocity, targetVelocity, subDrag * Time.deltaTime);
-        if (subCharacterController != null) subCharacterController.Move(currentSubVelocity * Time.deltaTime);
+
+        if (subCharacterController != null)
+        {
+            subCharacterController.Move(currentSubVelocity * Time.deltaTime);
+        }
     }
 
     void FireSonar()

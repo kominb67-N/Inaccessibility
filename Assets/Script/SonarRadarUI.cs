@@ -1,4 +1,5 @@
 ﻿using System.Collections;
+using System.Collections.Generic; // สำคัญ: ต้องใส่เพื่อใช้ List
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,6 +13,7 @@ public class SonarRadarUI : MonoBehaviour
     [Header("Radar Settings")]
     public float radarMaxDistance = 80f;
     public float sonarExpandSpeed = 25f;
+    public float blipFadeTime = 4.0f; // ระยะเวลาที่จุดจะค้างบนจอ
     public LayerMask scannableLayers;
 
     [Header("Scan Quality")]
@@ -23,9 +25,28 @@ public class SonarRadarUI : MonoBehaviour
     public Color supplyColor = Color.cyan;
     public Color enemyColor = Color.red;
 
-    // === เพิ่มช่องใส่เสียงเตือนภัยตรงนี้ ===
     [Header("Audio Alerts")]
-    public AudioSource enemyWarningSound; // เสียงตี๊ดๆ เวลากวาดเจอตัวประหลาด
+    public AudioSource enemyWarningSound;
+
+    // === โครงสร้างข้อมูลสำหรับเก็บ "จุด" แต่ละจุดที่ถูกสร้างขึ้น ===
+    private class ActiveBlip
+    {
+        public GameObject obj;
+        public RectTransform rect;
+        public Image image;
+        public Vector3 worldPos;
+        public float timer;
+        public Color color;
+    }
+
+    // ลิสต์รายชื่อจุดทั้งหมดที่กำลังโชว์บนจอ
+    private List<ActiveBlip> activeBlips = new List<ActiveBlip>();
+
+    void Update()
+    {
+        // สั่งให้ตัวแม่อัปเดตตำแหน่งจุดทั้งหมดทุกๆ เฟรม!
+        UpdateAllBlips();
+    }
 
     public void PingRadar()
     {
@@ -67,35 +88,81 @@ public class SonarRadarUI : MonoBehaviour
 
     void CreateBlip(Vector3 targetWorldPos, Color blipColor)
     {
-        Vector3 relativePos = targetWorldPos - player.position;
-        float angle = -player.eulerAngles.y;
-        Vector3 rotatedPos = Quaternion.Euler(0, angle, 0) * relativePos;
+        // 1. สร้างจุดขึ้นมาบนหน้าจอ
+        GameObject blip = Instantiate(blipPrefab, radarRect);
+        RectTransform blipRect = blip.GetComponent<RectTransform>();
+        blipRect.localScale = Vector3.one;
 
+        Image blipImage = blip.GetComponent<Image>();
+        if (blipImage != null)
+        {
+            blipImage.color = blipColor;
+        }
+
+        // 2. บันทึกข้อมูลจุดนี้ลงใน List เพื่อให้ตัวแม่ควบคุม
+        ActiveBlip newBlip = new ActiveBlip();
+        newBlip.obj = blip;
+        newBlip.rect = blipRect;
+        newBlip.image = blipImage;
+        newBlip.worldPos = targetWorldPos; // จำพิกัดบนโลกไว้
+        newBlip.timer = blipFadeTime;      // ตั้งเวลาตาย
+        newBlip.color = blipColor;
+
+        activeBlips.Add(newBlip); // ยัดใส่ List
+
+        if (blipColor == enemyColor && enemyWarningSound != null)
+        {
+            if (!enemyWarningSound.isPlaying)
+            {
+                enemyWarningSound.Play();
+            }
+        }
+    }
+
+    // === หัวใจหลัก: ฟังก์ชันจัดระเบียบและเลื่อนจุด ===
+    void UpdateAllBlips()
+    {
         float uiRadius = radarRect.rect.width / 2f;
         float scale = uiRadius / radarMaxDistance;
-        Vector2 uiPos = new Vector2(rotatedPos.x, rotatedPos.z) * scale;
 
-        if (uiPos.magnitude <= uiRadius)
+        // วนลูปถอยหลัง (เพื่อป้องกันบั๊กเวลาลบข้อมูลทิ้งกลางคัน)
+        for (int i = activeBlips.Count - 1; i >= 0; i--)
         {
-            GameObject blip = Instantiate(blipPrefab, radarRect);
-            RectTransform blipRect = blip.GetComponent<RectTransform>();
-            blipRect.anchoredPosition = uiPos;
-            blipRect.localScale = Vector3.one;
+            ActiveBlip b = activeBlips[i];
+            b.timer -= Time.deltaTime;
 
-            Image blipImage = blip.GetComponent<Image>();
-            if (blipImage != null)
+            // ถ้าหมดเวลา หรือจุดถูกทำลายไปแล้ว ให้ลบออกจาก List
+            if (b.timer <= 0 || b.obj == null)
             {
-                blipImage.color = blipColor;
+                if (b.obj != null) Destroy(b.obj);
+                activeBlips.RemoveAt(i);
+                continue;
             }
 
-            // === ถ้าระบบวาดจุดสีแดง (ศัตรู) ให้เล่นเสียงเตือนภัย! ===
-            if (blipColor == enemyColor && enemyWarningSound != null)
+            // A. ทำเอฟเฟกต์จุดค่อยๆ จางหาย
+            if (b.image != null)
             {
-                // ป้องกันไม่ให้เสียงทับกันดังหนวกหู (ให้เล่นแค่ 1 ครั้งต่อการสแกน 1 รอบ)
-                if (!enemyWarningSound.isPlaying)
-                {
-                    enemyWarningSound.Play();
-                }
+                Color c = b.color;
+                c.a = b.timer / blipFadeTime;
+                b.image.color = c;
+            }
+
+            // B. คำนวณตำแหน่งจุดบนจอให้ไหลตามการเคลื่อนที่ของยาน!
+            Vector3 relativePos = b.worldPos - player.position;
+            float angle = -player.eulerAngles.y;
+            Vector3 rotatedPos = Quaternion.Euler(0, angle, 0) * relativePos;
+
+            Vector2 uiPos = new Vector2(rotatedPos.x, rotatedPos.z) * scale;
+
+            // ถ้าจุดหลุดขอบจอเรดาร์ไปแล้ว ให้ซ่อนไว้ชั่วคราว
+            if (uiPos.magnitude > uiRadius)
+            {
+                b.obj.SetActive(false);
+            }
+            else
+            {
+                b.obj.SetActive(true);
+                if (b.rect != null) b.rect.anchoredPosition = uiPos;
             }
         }
     }

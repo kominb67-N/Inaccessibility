@@ -11,7 +11,6 @@ GameObject:
   - component: {fileID: 8410514921758085407}
   - component: {fileID: 7343174950620998299}
   - component: {fileID: 212817650992330350}
-  - component: {fileID: -4085019563762866498}
   m_Layer: 5
   m_Name: BlipPrefab
   m_TagString: Untagged
@@ -76,16 +75,3 @@ MonoBehaviour:
   m_FillOrigin: 0
   m_UseSpriteMesh: 0
   m_PixelsPerUnitMultiplier: 1
---- !u!114 &-4085019563762866498
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1921298520363432289}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 723a112db38441844be00b77fd6295d7, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RadarBlip
-  fadeTime: 4

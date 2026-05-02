@@ -9,6 +9,8 @@ TagManager:
   - Supply
   - Tool
   - Leak
+  - Viltrumite
+  - AngelStatue
   layers:
   - Default
   - TransparentFX

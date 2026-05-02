@@ -1,16 +1,16 @@
 ﻿using UnityEngine;
-using UnityEngine.SceneManagement;
+using UnityEngine.UI; // 🟢 เพิ่มการเรียกใช้ UI
 using System.Collections;
-
+using TMPro;
 public class EscapeTrigger : MonoBehaviour
 {
-    public GameObject blackScreen; // ลากจอดำมาใส่
+    public GameObject blackScreen;
+    public TMP_Text endingText;
 
     private bool hasEscaped = false;
 
     void OnTriggerEnter(Collider other)
     {
-        // เช็คว่าเรือขับมาชนกล่องนี้
         if (!hasEscaped && other.GetComponentInParent<SubmarineController>() != null)
         {
             hasEscaped = true;
@@ -22,18 +22,28 @@ public class EscapeTrigger : MonoBehaviour
     {
         Debug.Log("🎉 หนีรอดแล้ว!");
 
-        // ตัดเข้าจอดำ
-        if (blackScreen != null)
-            blackScreen.SetActive(true);
+        // 🟢 เปิดจอดำ และโชว์ข้อความ Escape Ending
+        if (blackScreen != null) blackScreen.SetActive(true);
+        if (endingText != null)
+        {
+            endingText.gameObject.SetActive(true);
+            endingText.text = "Scene 2/4: Escape ending";
+            endingText.color = Color.white;
+        }
 
-        // รอ 3 วินาทีให้หายใจโล่งอก
-        yield return new WaitForSeconds(3f);
+        yield return new WaitForSeconds(4f); // รอ 4 วินาทีให้คนเล่นโล่งใจ
 
-        // ปลดล็อคเมาส์
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
+        // 🟢 ออกจากเกม
+        QuitGame();
+    }
 
-        // กลับไปหน้า Main Menu (แก้ชื่อในวงเล็บให้ตรงกับชื่อฉาก Menu คุณด้วยนะครับ)
-        SceneManager.LoadScene("MainMenu");
+    void QuitGame()
+    {
+        Debug.Log("ออกจากเกม!");
+        Application.Quit(); // คำสั่งปิดเกม .exe
+
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false; // ปิดโหมด Play ใน Editor
+#endif
     }
 }

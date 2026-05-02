@@ -12,9 +12,9 @@ public class SubmarineController : MonoBehaviour
     public Camera playerCamera;
 
     [Header("Wake Up Sequence (ฉากตื่นนอน)")]
-    public bool playWakeUpOnStart = true;  // เปิดโหมดตื่นนอนตอนเริ่มเกม
-    public Image blackFadeScreen;          // ลากภาพจอดำมาใส่
-    public float wakeUpDuration = 5.0f;    // ใช้เวลาตื่นกี่วินาที
+    public bool playWakeUpOnStart = true;
+    public Image blackFadeScreen;
+    public float wakeUpDuration = 5.0f;
 
     [Header("Story Integration")]
     public DialogPlayer dialogSystem;
@@ -49,6 +49,19 @@ public class SubmarineController : MonoBehaviour
     public float groundCheckDistance = 7.0f;
     public float maxSlopeAngle = 45f;
     public float gravityForce = 15.0f;
+
+    [Header("Submarine Audio (เสียงเครื่องยนต์)")]
+    // 🟢 ช่องสำหรับใส่เสียงเครื่องยนต์เรือ
+    public AudioSource engineSound;
+    // ความดังตอนจอดนิ่ง
+    public float idleVolume = 0.2f;
+    // ความดังตอนเหยียบคันเร่ง
+    public float maxVolume = 1.0f;
+    // เสียงทุ้มต่ำตอนจอด
+    public float idlePitch = 0.8f;
+    // เสียงแหลมขึ้นตอนเร่งเครื่อง
+    public float maxPitch = 1.2f;
+    public float engineFadeSpeed = 2.0f;
 
     [Header("Submarine Headlight")]
     public Light subHeadlight;
@@ -85,7 +98,7 @@ public class SubmarineController : MonoBehaviour
 
     private CharacterController playerController;
     private bool isTransitioning = false;
-    private bool isWakingUp = false; // ตัวแปรเช็คว่ากำลังตื่นอยู่ไหม
+    private bool isWakingUp = false;
 
     private float xRotation = 0f;
     private float drivingYRotation = 0f;
@@ -111,7 +124,14 @@ public class SubmarineController : MonoBehaviour
 
         if (subHeadlight != null) isFlashlightOn = subHeadlight.enabled;
 
-        // เริ่มฉากตื่นนอน
+        // 🟢 เปิดเสียงเครื่องยนต์ทิ้งไว้เลย (ดังเบาๆ)
+        if (engineSound != null)
+        {
+            engineSound.volume = idleVolume;
+            engineSound.pitch = idlePitch;
+            if (!engineSound.isPlaying) engineSound.Play();
+        }
+
         if (playWakeUpOnStart)
         {
             StartCoroutine(WakeUpRoutine());
@@ -120,13 +140,15 @@ public class SubmarineController : MonoBehaviour
 
     void Update()
     {
-        // ถ้ากำลังตื่น หรือกำลังเปลี่ยนที่นั่ง จะขยับตัวไม่ได้
         if (isTransitioning || isWakingUp) return;
 
         HandleMouseLook();
         HandleInteraction();
         HandleCameraFOV();
         HandleFlashlight();
+
+        // 🟢 อัปเดตเสียงเครื่องยนต์ทุกๆ เฟรม
+        HandleEngineSound();
 
         if (isDriving && hasPower)
         {
@@ -157,7 +179,35 @@ public class SubmarineController : MonoBehaviour
         }
     }
 
-    // === 🎬 ระบบตื่นนอนจากความตาย (Wake Up Sequence) ===
+    // 🟢 ระบบจัดการเสียงเครื่องยนต์
+    void HandleEngineSound()
+    {
+        if (engineSound == null) return;
+
+        // ถ้าไฟดับ เรือดับ เสียงเครื่องยนต์ก็ต้องดับ!
+        if (!hasPower)
+        {
+            engineSound.volume = Mathf.Lerp(engineSound.volume, 0f, engineFadeSpeed * Time.deltaTime);
+            return;
+        }
+
+        // เช็กว่าผู้เล่นกำลังเหยียบคันเร่งอยู่ไหม (ปุ่ม W, A, S, D)
+        bool isAccelerating = isDriving && (Input.GetAxis("Vertical") != 0 || Input.GetAxis("Horizontal") != 0);
+
+        if (isAccelerating)
+        {
+            // เร่งเครื่อง: เสียงค่อยๆ ดังขึ้น และแหลมขึ้น
+            engineSound.volume = Mathf.Lerp(engineSound.volume, maxVolume, engineFadeSpeed * Time.deltaTime);
+            engineSound.pitch = Mathf.Lerp(engineSound.pitch, maxPitch, engineFadeSpeed * Time.deltaTime);
+        }
+        else
+        {
+            // ปล่อยคันเร่ง / เดินเล่นในเรือ: เสียงกลับมาเบาลงและทุ้มต่ำ (Idle)
+            engineSound.volume = Mathf.Lerp(engineSound.volume, idleVolume, engineFadeSpeed * Time.deltaTime);
+            engineSound.pitch = Mathf.Lerp(engineSound.pitch, idlePitch, engineFadeSpeed * Time.deltaTime);
+        }
+    }
+
     IEnumerator WakeUpRoutine()
     {
         isWakingUp = true;
@@ -165,10 +215,9 @@ public class SubmarineController : MonoBehaviour
         if (blackFadeScreen != null)
         {
             blackFadeScreen.gameObject.SetActive(true);
-            blackFadeScreen.color = new Color(0, 0, 0, 1); // เริ่มจากจอดำมืดมิด
+            blackFadeScreen.color = new Color(0, 0, 0, 1);
         }
 
-        // จับกล้องกดลงพื้น (ฟีลสลบหน้าทิ่มพื้น)
         xRotation = 60f;
         cameraTransform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
 
@@ -179,18 +228,14 @@ public class SubmarineController : MonoBehaviour
             elapsed += Time.deltaTime;
             float t = elapsed / wakeUpDuration;
 
-            // 1. ภาพค่อยๆ ชัดขึ้น (Fade from Black)
             if (blackFadeScreen != null)
             {
                 float alpha = Mathf.Lerp(1f, 0f, t);
                 blackFadeScreen.color = new Color(0, 0, 0, alpha);
             }
 
-            // 2. ค่อยๆ เงยหน้าขึ้นมา
             xRotation = Mathf.Lerp(60f, 0f, t);
 
-            // 3. อาการเวียนหัว (กล้องส่ายซ้ายขวาตามคลื่น Sine Wave)
-            // ยิ่งเวลาผ่านไป อาการส่ายจะยิ่งลดลง (Lerp จาก 5 ไป 0)
             float dizzyIntensity = Mathf.Lerp(5f, 0f, t);
             float dizzyZ = Mathf.Sin(Time.time * 4f) * dizzyIntensity;
             float dizzyY = Mathf.Cos(Time.time * 3f) * (dizzyIntensity * 0.5f);
@@ -200,16 +245,13 @@ public class SubmarineController : MonoBehaviour
             yield return null;
         }
 
-        // รีเซ็ตค่ากล้องให้กลับมาตั้งตรง 100%
         cameraTransform.localRotation = Quaternion.Euler(0f, 0f, 0f);
         xRotation = 0f;
 
         if (blackFadeScreen != null) blackFadeScreen.gameObject.SetActive(false);
 
-        isWakingUp = false; // ปลดล็อคให้ผู้เล่นเริ่มขยับได้
+        isWakingUp = false;
     }
-
-    // ... (ฟังก์ชันอื่นๆ คงเดิมทั้งหมด) ...
 
     void HandleFlashlight()
     {
@@ -342,15 +384,10 @@ public class SubmarineController : MonoBehaviour
         isDriving = true;
         isTransitioning = false;
 
-        // === 🎙️ เริ่มบทพูดเมื่อนั่งลงครั้งแรกตามเนื้อเรื่อง ===
         if (!hasStartedMission && dialogSystem != null)
         {
             hasStartedMission = true;
-            // สั่งเล่น Slot 0 (เจ้าหน้าที่บรีฟงาน)
             dialogSystem.PlaySequence(new int[] { 0, 1, 2, 3, 4 });
-
-            // หมายเหตุ: ถ้าคุณอยากให้พูดโต้ตอบกัน (Slot 1, 2) 
-            // แนะนำให้ใส่ Script ที่รอให้ Slot แรกจบแล้วเรียก Slot ต่อไปครับ
         }
     }
 
